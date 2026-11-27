@@ -1,0 +1,1013 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedSignedIn() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3
+        && request.auth.token.email.size() <= 160
+        && request.auth.token.email_verified == true;
+    }
+
+    function authEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isAdmin() {
+      return isVerifiedSignedIn()
+        && authEmail() == 'my842316@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isShortStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedStringList(arr, minItems, maxItems, maxItemLen) {
+      return arr is list
+        && arr.size() >= minItems
+        && arr.size() <= maxItems
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
+    }
+
+    function isValidAllowedEmails(arr) {
+      return arr is list
+        && arr.size() >= 1
+        && arr.size() <= 30
+        && arr[0] is string
+        && arr[0].size() >= 3
+        && arr[0].size() <= 160;
+    }
+
+    function isDocAuthorized(data) {
+      return isVerifiedSignedIn() && (
+        ('ownerUid' in data.keys() && data.ownerUid == request.auth.uid)
+        || (
+          'allowedEmails' in data.keys()
+          && data.allowedEmails is list
+          && (authEmail() in data.allowedEmails || request.auth.token.email in data.allowedEmails)
+        )
+        || authEmail() == 'my842316@gmail.com'
+      );
+    }
+
+    // List queries require simple, statically-provable resource.data predicates (no .keys(), .lower(), or get())
+    function isListAuthorized(data) {
+      return isVerifiedSignedIn() && (
+        data.ownerUid == request.auth.uid
+        || request.auth.token.email in data.allowedEmails
+      );
+    }
+
+    function isStudentPortalListAuthorized(data) {
+      return isVerifiedSignedIn() && (
+        data.portalEmail == request.auth.token.email
+        || data.ownerUid == request.auth.uid
+      );
+    }
+
+    function getInstitute(instituteId) {
+      return get(/databases/$(database)/documents/institutes/$(instituteId)).data;
+    }
+
+    function hasInstituteAccess(instituteId) {
+      return isVerifiedSignedIn()
+        && exists(/databases/$(database)/documents/institutes/$(instituteId))
+        && (
+          isDocAuthorized(getInstitute(instituteId))
+          || isAdmin()
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidInstituteProfile(p) {
+      return p is map
+        && p.keys().hasAll(['name', 'tagline', 'address', 'phone', 'email', 'principalName', 'logoDataUrl'])
+        && p.keys().hasOnly(['name', 'tagline', 'address', 'phone', 'email', 'principalName', 'logoDataUrl'])
+        && isShortStr(p.name, 1, 120)
+        && isShortStr(p.tagline, 0, 200)
+        && isShortStr(p.address, 0, 300)
+        && isShortStr(p.phone, 0, 40)
+        && isShortStr(p.email, 0, 160)
+        && isShortStr(p.principalName, 1, 120)
+        && isShortStr(p.logoDataUrl, 0, 350000);
+    }
+
+    function isValidPrincipalAccount(pr) {
+      return pr is map
+        && pr.keys().hasAll(['username', 'password', 'email', 'recoveryCode'])
+        && pr.keys().hasOnly(['username', 'password', 'email', 'recoveryCode'])
+        && isShortStr(pr.username, 1, 80)
+        && isShortStr(pr.password, 1, 120)
+        && isShortStr(pr.email, 0, 160)
+        && isShortStr(pr.recoveryCode, 1, 60);
+    }
+
+    function isValidInstitute(data, instituteId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'ownerEmail', 'allowedEmails', 'profile', 'principal',
+          'classes', 'sections', 'subjects', 'terms', 'defaultMonthlyFee', 'sessions',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'ownerEmail', 'allowedEmails', 'profile', 'principal',
+          'classes', 'sections', 'subjects', 'terms', 'defaultMonthlyFee',
+          'currency', 'instituteType', 'sessions', 'createdAt', 'updatedAt'
+        ])
+        && data.id == instituteId
+        && isShortStr(data.ownerUid, 1, 128)
+        && isShortStr(data.ownerEmail, 3, 160)
+        && isValidAllowedEmails(data.allowedEmails)
+        && isValidInstituteProfile(data.profile)
+        && isValidPrincipalAccount(data.principal)
+        && isBoundedStringList(data.classes, 1, 50, 60)
+        && isBoundedStringList(data.sections, 1, 30, 40)
+        && isBoundedStringList(data.subjects, 1, 50, 120)
+        && isBoundedStringList(data.terms, 1, 30, 80)
+        && (data.defaultMonthlyFee is int || data.defaultMonthlyFee is float)
+        && data.defaultMonthlyFee >= 0
+        && data.defaultMonthlyFee <= 10000000
+        && (!('currency' in data.keys()) || isShortStr(data.currency, 1, 12))
+        && (!('instituteType' in data.keys()) || isShortStr(data.instituteType, 1, 40))
+        && data.sessions is list
+        && data.sessions.size() >= 1
+        && data.sessions.size() <= 20
+        && data.sessions[0] is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isBoundedMapList(arr, maxItems) {
+      return arr is list
+        && arr.size() <= maxItems
+        && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll([
+          'roll', 'name', 'fatherName', 'className', 'section', 'gender', 'dob',
+          'phone', 'address', 'cnic', 'monthlyFee', 'admissionDate', 'status', 'portalPassword',
+          'bFormDataUrl', 'bFormFileName', 'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roll', 'name', 'fatherName', 'className', 'section', 'gender', 'dob',
+          'phone', 'address', 'cnic', 'monthlyFee', 'admissionDate', 'status', 'portalPassword',
+          'portalEmail', 'bFormDataUrl', 'bFormFileName', 'ownerUid', 'allowedEmails',
+          'createdAt', 'updatedAt'
+        ])
+        && isShortStr(data.roll, 1, 40)
+        && isShortStr(data.name, 1, 120)
+        && isShortStr(data.fatherName, 0, 120)
+        && isShortStr(data.className, 1, 60)
+        && isShortStr(data.section, 0, 40)
+        && data.gender in ['Male', 'Female', 'Other']
+        && isShortStr(data.dob, 0, 20)
+        && isShortStr(data.phone, 0, 40)
+        && isShortStr(data.address, 0, 300)
+        && isShortStr(data.cnic, 0, 30)
+        && (data.monthlyFee is int || data.monthlyFee is float)
+        && data.monthlyFee >= 0
+        && data.monthlyFee <= 10000000
+        && isShortStr(data.admissionDate, 0, 20)
+        && data.status in ['Active', 'Graduated']
+        && isShortStr(data.portalPassword, 0, 120)
+        && (!('portalEmail' in data.keys()) || isShortStr(data.portalEmail, 0, 160))
+        && isShortStr(data.bFormDataUrl, 0, 350000)
+        && isShortStr(data.bFormFileName, 0, 160)
+        && isShortStr(data.ownerUid, 1, 128)
+        && isValidAllowedEmails(data.allowedEmails)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPortalStudent(s) {
+      return s is map
+        && s.keys().hasAll([
+          'roll', 'name', 'fatherName', 'className', 'section', 'gender', 'dob',
+          'phone', 'address', 'cnic', 'monthlyFee', 'admissionDate', 'status',
+          'portalEmail', 'bFormDataUrl', 'bFormFileName'
+        ])
+        && s.keys().hasOnly([
+          'roll', 'name', 'fatherName', 'className', 'section', 'gender', 'dob',
+          'phone', 'address', 'cnic', 'monthlyFee', 'admissionDate', 'status',
+          'portalEmail', 'bFormDataUrl', 'bFormFileName'
+        ])
+        && isShortStr(s.roll, 1, 40)
+        && isShortStr(s.name, 1, 120)
+        && isShortStr(s.fatherName, 0, 120)
+        && isShortStr(s.className, 1, 60)
+        && isShortStr(s.section, 0, 40)
+        && s.gender in ['Male', 'Female', 'Other']
+        && isShortStr(s.dob, 0, 20)
+        && isShortStr(s.phone, 0, 40)
+        && isShortStr(s.address, 0, 300)
+        && isShortStr(s.cnic, 0, 30)
+        && (s.monthlyFee is int || s.monthlyFee is float)
+        && s.monthlyFee >= 0
+        && s.monthlyFee <= 10000000
+        && isShortStr(s.admissionDate, 0, 20)
+        && s.status in ['Active', 'Graduated']
+        && isShortStr(s.portalEmail, 3, 160)
+        && isShortStr(s.bFormDataUrl, 0, 350000)
+        && isShortStr(s.bFormFileName, 0, 160);
+    }
+
+    function isValidStudentPortal(data, portalId) {
+      return data.keys().hasAll([
+          'id', 'schoolId', 'ownerUid', 'allowedEmails', 'portalEmail',
+          'instituteProfile', 'currency', 'sessions', 'student',
+          'studentAttendance', 'periodicMarks', 'results', 'fees', 'certificates',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'schoolId', 'ownerUid', 'allowedEmails', 'portalEmail',
+          'instituteProfile', 'currency', 'sessions', 'student',
+          'studentAttendance', 'periodicMarks', 'results', 'fees', 'certificates',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == portalId
+        && isValidId(data.schoolId)
+        && isShortStr(data.ownerUid, 1, 128)
+        && isValidAllowedEmails(data.allowedEmails)
+        && isShortStr(data.portalEmail, 3, 160)
+        && isValidInstituteProfile(data.instituteProfile)
+        && isShortStr(data.currency, 1, 12)
+        && data.sessions is list
+        && data.sessions.size() >= 1
+        && data.sessions.size() <= 20
+        && data.sessions[0] is map
+        && isValidPortalStudent(data.student)
+        && data.student.portalEmail == data.portalEmail
+        && isBoundedMapList(data.studentAttendance, 500)
+        && isBoundedMapList(data.periodicMarks, 200)
+        && isBoundedMapList(data.results, 200)
+        && isBoundedMapList(data.fees, 200)
+        && isBoundedMapList(data.certificates, 50)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeacher(data, teacherId) {
+      return data.keys().hasAll([
+          'id', 'name', 'subject', 'classes', 'salary', 'phone', 'cnic',
+          'joiningDate', 'username', 'password', 'cvDataUrl', 'cvFileName',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'subject', 'classes', 'salary', 'phone', 'cnic',
+          'joiningDate', 'username', 'password', 'cvDataUrl', 'cvFileName',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.id == teacherId
+        && isShortStr(data.name, 1, 120)
+        && isShortStr(data.subject, 1, 120)
+        && isBoundedStringList(data.classes, 0, 50, 60)
+        && (data.salary is int || data.salary is float)
+        && data.salary >= 0
+        && data.salary <= 50000000
+        && isShortStr(data.phone, 0, 40)
+        && isShortStr(data.cnic, 0, 30)
+        && isShortStr(data.joiningDate, 0, 20)
+        && isShortStr(data.username, 0, 80)
+        && isShortStr(data.password, 0, 120)
+        && isShortStr(data.cvDataUrl, 0, 350000)
+        && isShortStr(data.cvFileName, 0, 160)
+        && isShortStr(data.ownerUid, 1, 128)
+        && isValidAllowedEmails(data.allowedEmails)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudentAttendance(data, recordId) {
+      return data.keys().hasAll([
+          'id', 'date', 'className', 'roll', 'status',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'date', 'className', 'roll', 'status',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.id == recordId
+        && isShortStr(data.date, 4, 20)
+        && isShortStr(data.className, 1, 60)
+        && isShortStr(data.roll, 1, 40)
+        && data.status in ['Present', 'Absent', 'Leave']
+        && isShortStr(data.ownerUid, 1, 128)
+        && isValidAllowedEmails(data.allowedEmails)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherAttendance(data, recordId) {
+      return data.keys().hasAll([
+          'id', 'date', 'teacherId', 'status',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'date', 'teacherId', 'status',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.id == recordId
+        && isShortStr(data.date, 4, 20)
+        && isShortStr(data.teacherId, 1, 128)
+        && data.status in ['Present', 'Absent', 'Leave']
+        && isShortStr(data.ownerUid, 1, 128)
+        && isValidAllowedEmails(data.allowedEmails)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPeriodicMark(data, recordId) {
+      return data.keys().hasAll([
+          'id', 'date', 'type', 'className', 'subject', 'totalMarks', 'entries',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'date', 'type', 'className', 'subject', 'totalMarks', 'entries',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.id == recordId
+        && isShortStr(data.date, 4, 20)
+        && data.type in ['Daily', 'Weekly', 'Monthly']
+        && isShortStr(data.className, 1, 60)
+        && isShortStr(data.subject, 1, 120)
+        && (data.totalMarks is int || data.totalMarks is float)
+        && data.totalMarks > 0
+        && data.totalMarks <= 10000
+        && data.entries is list
+        && data.entries.size() <= 300
+        && (data.entries.size() == 0 || data.entries[0] is map)
+        && isShortStr(data.ownerUid, 1, 128)
+        && isValidAllowedEmails(data.allowedEmails)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResult(data, recordId) {
+      return data.keys().hasAll([
+          'id', 'roll', 'term', 'subject', 'obtained', 'total', 'date',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'roll', 'term', 'subject', 'obtained', 'total', 'date',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.id == recordId
+        && isShortStr(data.roll, 1, 40)
+        && isShortStr(data.term, 1, 80)
+        && isShortStr(data.subject, 1, 120)
+        && (data.obtained is int || data.obtained is float)
+        && (data.total is int || data.total is float)
+        && data.obtained >= 0
+        && data.total > 0
+        && data.obtained <= data.total
+        && isShortStr(data.date, 0, 20)
+        && isShortStr(data.ownerUid, 1, 128)
+        && isValidAllowedEmails(data.allowedEmails)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFee(data, recordId) {
+      return data.keys().hasAll([
+          'id', 'receiptNo', 'roll', 'month', 'amount', 'status', 'date', 'remarks',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'receiptNo', 'roll', 'month', 'amount', 'status', 'date', 'remarks',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.id == recordId
+        && isShortStr(data.receiptNo, 1, 60)
+        && isShortStr(data.roll, 1, 40)
+        && isShortStr(data.month, 4, 20)
+        && (data.amount is int || data.amount is float)
+        && data.amount > 0
+        && data.amount <= 10000000
+        && data.status in ['Paid', 'Partial']
+        && isShortStr(data.date, 0, 20)
+        && isShortStr(data.remarks, 0, 240)
+        && isShortStr(data.ownerUid, 1, 128)
+        && isValidAllowedEmails(data.allowedEmails)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSalary(data, recordId) {
+      return data.keys().hasAll([
+          'id', 'slipNo', 'teacherId', 'teacherName', 'month',
+          'baseSalary', 'deductions', 'bonus', 'netPaid', 'date', 'remarks',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'slipNo', 'teacherId', 'teacherName', 'month',
+          'baseSalary', 'deductions', 'bonus', 'netPaid', 'date', 'remarks',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.id == recordId
+        && isShortStr(data.slipNo, 1, 60)
+        && isShortStr(data.teacherId, 1, 128)
+        && isShortStr(data.teacherName, 1, 120)
+        && isShortStr(data.month, 4, 20)
+        && (data.baseSalary is int || data.baseSalary is float)
+        && (data.deductions is int || data.deductions is float)
+        && (data.bonus is int || data.bonus is float)
+        && (data.netPaid is int || data.netPaid is float)
+        && data.baseSalary >= 0
+        && data.deductions >= 0
+        && data.bonus >= 0
+        && data.netPaid >= 0
+        && data.netPaid <= 50000000
+        && isShortStr(data.date, 0, 20)
+        && isShortStr(data.remarks, 0, 240)
+        && isShortStr(data.ownerUid, 1, 128)
+        && isValidAllowedEmails(data.allowedEmails)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCertificate(data, recordId) {
+      return data.keys().hasAll([
+          'id', 'certNo', 'roll', 'studentName', 'fatherName', 'className',
+          'type', 'issueDate', 'remarks', 'bodyText',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'certNo', 'roll', 'studentName', 'fatherName', 'className',
+          'type', 'issueDate', 'remarks', 'bodyText',
+          'ownerUid', 'allowedEmails', 'createdAt', 'updatedAt'
+        ])
+        && data.id == recordId
+        && isShortStr(data.certNo, 1, 60)
+        && isShortStr(data.roll, 1, 40)
+        && isShortStr(data.studentName, 1, 120)
+        && isShortStr(data.fatherName, 0, 120)
+        && isShortStr(data.className, 1, 60)
+        && data.type in ['Character Certificate', 'School Leaving Certificate', 'Bonafide Certificate', 'Merit Certificate']
+        && isShortStr(data.issueDate, 0, 20)
+        && isShortStr(data.remarks, 0, 240)
+        && isShortStr(data.bodyText, 1, 2000)
+        && isShortStr(data.ownerUid, 1, 128)
+        && isValidAllowedEmails(data.allowedEmails)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Admins Lookup Collection
+    // -------------------------------------------------------------------------
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isVerifiedSignedIn() && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Master Collection: Institutes
+    // -------------------------------------------------------------------------
+    match /institutes/{instituteId} {
+      allow list: if isListAuthorized(existing());
+      allow get: if isValidId(instituteId) && isVerifiedSignedIn() && (
+        resource == null
+        || isDocAuthorized(existing())
+        || isAdmin()
+      );
+
+      allow create: if isVerifiedSignedIn()
+        && isValidId(instituteId)
+        && isValidInstitute(incoming(), instituteId)
+        && incoming().ownerUid == request.auth.uid
+        && (incoming().ownerEmail == authEmail() || incoming().ownerEmail == request.auth.token.email)
+        && (authEmail() in incoming().allowedEmails || request.auth.token.email in incoming().allowedEmails)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedSignedIn()
+        && isValidId(instituteId)
+        && isValidInstitute(incoming(), instituteId)
+        && incoming().updatedAt == request.time
+        && (isDocAuthorized(existing()) || isAdmin())
+        && (
+          (
+            'ownerUid' in existing().keys()
+            && existing().ownerUid == request.auth.uid
+            && 'id' in existing().keys()
+            && existing().id == instituteId
+            && 'ownerEmail' in existing().keys()
+            && existing().ownerEmail is string
+            && existing().ownerEmail.size() >= 3
+            && 'createdAt' in existing().keys()
+            && existing().createdAt is timestamp
+            && incoming().ownerUid == existing().ownerUid
+            && incoming().id == existing().id
+            && (incoming().ownerEmail == existing().ownerEmail || incoming().ownerEmail.lower() == existing().ownerEmail.lower())
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'allowedEmails', 'profile', 'principal', 'classes', 'sections',
+              'subjects', 'terms', 'defaultMonthlyFee', 'currency', 'instituteType',
+              'sessions', 'updatedAt'
+            ])
+          )
+          || (
+            'allowedEmails' in existing().keys()
+            && existing().allowedEmails is list
+            && (authEmail() in existing().allowedEmails || request.auth.token.email in existing().allowedEmails)
+            && 'ownerUid' in existing().keys()
+            && isShortStr(existing().ownerUid, 1, 128)
+            && 'id' in existing().keys()
+            && existing().id == instituteId
+            && 'ownerEmail' in existing().keys()
+            && existing().ownerEmail is string
+            && existing().ownerEmail.size() >= 3
+            && 'createdAt' in existing().keys()
+            && existing().createdAt is timestamp
+            && incoming().ownerUid == existing().ownerUid
+            && incoming().id == existing().id
+            && (incoming().ownerEmail == existing().ownerEmail || incoming().ownerEmail.lower() == existing().ownerEmail.lower())
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'profile', 'principal', 'classes', 'sections',
+              'subjects', 'terms', 'defaultMonthlyFee', 'currency', 'instituteType',
+              'sessions', 'updatedAt'
+            ])
+          )
+          || (
+            isAdmin()
+            && (!('ownerUid' in existing().keys()) || !isShortStr(existing().ownerUid, 1, 128) || incoming().ownerUid == existing().ownerUid)
+            && (!('createdAt' in existing().keys()) || !(existing().createdAt is timestamp) || incoming().createdAt == existing().createdAt)
+          )
+          || (
+            (!('ownerUid' in existing().keys()) || !isShortStr(existing().ownerUid, 1, 128) || existing().ownerUid == request.auth.uid)
+            && incoming().ownerUid == request.auth.uid
+            && (
+              ('id' in existing().keys() && existing().id == instituteId && incoming().id == existing().id)
+              || (!('id' in existing().keys()) || existing().id != instituteId)
+            )
+            && (
+              ('ownerEmail' in existing().keys() && existing().ownerEmail is string && existing().ownerEmail.size() >= 3 && (incoming().ownerEmail == existing().ownerEmail || incoming().ownerEmail.lower() == existing().ownerEmail.lower()))
+              || ((!('ownerEmail' in existing().keys()) || !(existing().ownerEmail is string) || existing().ownerEmail.size() < 3) && (incoming().ownerEmail == authEmail() || incoming().ownerEmail == request.auth.token.email))
+            )
+            && (
+              ('createdAt' in existing().keys() && existing().createdAt is timestamp && incoming().createdAt == existing().createdAt)
+              || ((!('createdAt' in existing().keys()) || !(existing().createdAt is timestamp)) && incoming().createdAt == request.time)
+            )
+            && (
+              !('ownerUid' in existing().keys())
+              || !isShortStr(existing().ownerUid, 1, 128)
+              || !('id' in existing().keys())
+              || existing().id != instituteId
+              || !('ownerEmail' in existing().keys())
+              || !(existing().ownerEmail is string)
+              || existing().ownerEmail.size() < 3
+              || !('createdAt' in existing().keys())
+              || !(existing().createdAt is timestamp)
+              || !existing().keys().hasOnly([
+                'id', 'ownerUid', 'ownerEmail', 'allowedEmails', 'profile', 'principal',
+                'classes', 'sections', 'subjects', 'terms', 'defaultMonthlyFee',
+                'currency', 'instituteType', 'sessions', 'createdAt', 'updatedAt'
+              ])
+            )
+            && incoming().diff(existing()).addedKeys().hasOnly([
+              'id', 'ownerUid', 'ownerEmail', 'createdAt',
+              'allowedEmails', 'profile', 'principal', 'classes', 'sections',
+              'subjects', 'terms', 'defaultMonthlyFee', 'currency', 'instituteType',
+              'sessions', 'updatedAt'
+            ])
+            && incoming().diff(existing()).changedKeys().hasOnly([
+              'id', 'ownerUid', 'ownerEmail', 'createdAt',
+              'allowedEmails', 'profile', 'principal', 'classes', 'sections',
+              'subjects', 'terms', 'defaultMonthlyFee', 'currency', 'instituteType',
+              'sessions', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedSignedIn()
+        && isValidId(instituteId)
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+
+      // Subcollection: Students
+      match /students/{studentId} {
+        allow list: if isListAuthorized(existing());
+        allow get: if isValidId(instituteId) && isValidId(studentId) && hasInstituteAccess(instituteId);
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(studentId)
+          && isValidStudent(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && incoming().ownerUid == getInstitute(instituteId).ownerUid;
+
+        allow update: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(studentId)
+          && isValidStudent(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && (
+            isAdmin()
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'roll', 'name', 'fatherName', 'className', 'section', 'gender', 'dob',
+              'phone', 'address', 'cnic', 'monthlyFee', 'admissionDate', 'status',
+              'portalPassword', 'portalEmail', 'bFormDataUrl', 'bFormFileName',
+              'allowedEmails', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(studentId)
+          && hasInstituteAccess(instituteId);
+      }
+
+      // Subcollection: Teachers
+      match /teachers/{teacherId} {
+        allow list: if isListAuthorized(existing());
+        allow get: if isValidId(instituteId) && isValidId(teacherId) && hasInstituteAccess(instituteId);
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(teacherId)
+          && isValidTeacher(incoming(), teacherId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && incoming().ownerUid == getInstitute(instituteId).ownerUid;
+
+        allow update: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(teacherId)
+          && isValidTeacher(incoming(), teacherId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && (
+            isAdmin()
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'subject', 'classes', 'salary', 'phone', 'cnic', 'joiningDate',
+              'username', 'password', 'cvDataUrl', 'cvFileName', 'allowedEmails', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(teacherId)
+          && hasInstituteAccess(instituteId);
+      }
+
+      // Subcollection: Student Attendance
+      match /studentAttendance/{recordId} {
+        allow list: if isListAuthorized(existing());
+        allow get: if isValidId(instituteId) && isValidId(recordId) && hasInstituteAccess(instituteId);
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && isValidStudentAttendance(incoming(), recordId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && incoming().ownerUid == getInstitute(instituteId).ownerUid;
+
+        allow update: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && isValidStudentAttendance(incoming(), recordId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && (
+            isAdmin()
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'className', 'roll', 'status', 'allowedEmails', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && hasInstituteAccess(instituteId);
+      }
+
+      // Subcollection: Teacher Attendance
+      match /teacherAttendance/{recordId} {
+        allow list: if isListAuthorized(existing());
+        allow get: if isValidId(instituteId) && isValidId(recordId) && hasInstituteAccess(instituteId);
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && isValidTeacherAttendance(incoming(), recordId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && incoming().ownerUid == getInstitute(instituteId).ownerUid;
+
+        allow update: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && isValidTeacherAttendance(incoming(), recordId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && (
+            isAdmin()
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'teacherId', 'status', 'allowedEmails', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && hasInstituteAccess(instituteId);
+      }
+
+      // Subcollection: Periodic Marks
+      match /periodicMarks/{recordId} {
+        allow list: if isListAuthorized(existing());
+        allow get: if isValidId(instituteId) && isValidId(recordId) && hasInstituteAccess(instituteId);
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && isValidPeriodicMark(incoming(), recordId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && incoming().ownerUid == getInstitute(instituteId).ownerUid;
+
+        allow update: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && isValidPeriodicMark(incoming(), recordId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && (
+            isAdmin()
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'type', 'className', 'subject', 'totalMarks', 'entries', 'allowedEmails', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && hasInstituteAccess(instituteId);
+      }
+
+      // Subcollection: Results
+      match /results/{recordId} {
+        allow list: if isListAuthorized(existing());
+        allow get: if isValidId(instituteId) && isValidId(recordId) && hasInstituteAccess(instituteId);
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && isValidResult(incoming(), recordId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && incoming().ownerUid == getInstitute(instituteId).ownerUid;
+
+        allow update: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && isValidResult(incoming(), recordId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && (
+            isAdmin()
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'roll', 'term', 'subject', 'obtained', 'total', 'date', 'allowedEmails', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && hasInstituteAccess(instituteId);
+      }
+
+      // Subcollection: Fees
+      match /fees/{recordId} {
+        allow list: if isListAuthorized(existing());
+        allow get: if isValidId(instituteId) && isValidId(recordId) && hasInstituteAccess(instituteId);
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && isValidFee(incoming(), recordId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && incoming().ownerUid == getInstitute(instituteId).ownerUid;
+
+        allow update: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && isValidFee(incoming(), recordId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && (
+            isAdmin()
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'receiptNo', 'roll', 'month', 'amount', 'status', 'date', 'remarks', 'allowedEmails', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && hasInstituteAccess(instituteId);
+      }
+
+      // Subcollection: Salaries
+      match /salaries/{recordId} {
+        allow list: if isListAuthorized(existing());
+        allow get: if isValidId(instituteId) && isValidId(recordId) && hasInstituteAccess(instituteId);
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && isValidSalary(incoming(), recordId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && incoming().ownerUid == getInstitute(instituteId).ownerUid;
+
+        allow update: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && isValidSalary(incoming(), recordId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && (
+            isAdmin()
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'slipNo', 'teacherId', 'teacherName', 'month', 'baseSalary', 'deductions',
+              'bonus', 'netPaid', 'date', 'remarks', 'allowedEmails', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && hasInstituteAccess(instituteId);
+      }
+
+      // Subcollection: Certificates
+      match /certificates/{recordId} {
+        allow list: if isListAuthorized(existing());
+        allow get: if isValidId(instituteId) && isValidId(recordId) && hasInstituteAccess(instituteId);
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && isValidCertificate(incoming(), recordId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && incoming().ownerUid == getInstitute(instituteId).ownerUid;
+
+        allow update: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && isValidCertificate(incoming(), recordId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasInstituteAccess(instituteId)
+          && (
+            isAdmin()
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'certNo', 'roll', 'studentName', 'fatherName', 'className', 'type',
+              'issueDate', 'remarks', 'bodyText', 'allowedEmails', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(instituteId)
+          && isValidId(recordId)
+          && hasInstituteAccess(instituteId);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Scoped Read-Only Student Portals (Multi-Device Student Cloud Sync)
+    // -------------------------------------------------------------------------
+    match /studentPortals/{portalId} {
+      allow list: if isStudentPortalListAuthorized(existing());
+      allow get: if isValidId(portalId) && isVerifiedSignedIn() && (
+        resource == null
+        || existing().portalEmail == authEmail()
+        || existing().portalEmail == request.auth.token.email
+        || isDocAuthorized(existing())
+        || isAdmin()
+      );
+
+      allow create: if isVerifiedSignedIn()
+        && isValidId(portalId)
+        && isValidStudentPortal(incoming(), portalId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasInstituteAccess(incoming().schoolId)
+        && incoming().ownerUid == getInstitute(incoming().schoolId).ownerUid;
+
+      allow update: if isVerifiedSignedIn()
+        && isValidId(portalId)
+        && isValidStudentPortal(incoming(), portalId)
+        && (!('schoolId' in existing().keys()) || incoming().schoolId == existing().schoolId)
+        && (!('id' in existing().keys()) || incoming().id == existing().id)
+        && (
+          ('createdAt' in existing().keys() && incoming().createdAt == existing().createdAt)
+          || (!('createdAt' in existing().keys()) && incoming().createdAt == request.time)
+        )
+        && incoming().updatedAt == request.time
+        && ('schoolId' in existing().keys()
+          ? hasInstituteAccess(existing().schoolId)
+          : hasInstituteAccess(incoming().schoolId))
+        && (
+          (
+            isAdmin()
+            && (!('ownerUid' in existing().keys()) || incoming().ownerUid == existing().ownerUid)
+          )
+          || (
+            'ownerUid' in existing().keys()
+            && incoming().ownerUid == existing().ownerUid
+            && 'createdAt' in existing().keys()
+            && 'id' in existing().keys()
+            && 'schoolId' in existing().keys()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'allowedEmails', 'portalEmail', 'instituteProfile', 'currency',
+              'sessions', 'student', 'studentAttendance', 'periodicMarks',
+              'results', 'fees', 'certificates', 'updatedAt'
+            ])
+          )
+          || (
+            (!('ownerUid' in existing().keys()) || incoming().ownerUid == existing().ownerUid)
+            && (!('ownerUid' in existing().keys()) || !('createdAt' in existing().keys()) || !('id' in existing().keys()) || !('schoolId' in existing().keys()))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'id', 'schoolId', 'ownerUid', 'createdAt',
+              'allowedEmails', 'portalEmail', 'instituteProfile', 'currency',
+              'sessions', 'student', 'studentAttendance', 'periodicMarks',
+              'results', 'fees', 'certificates', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedSignedIn()
+        && isValidId(portalId)
+        && hasInstituteAccess(existing().schoolId);
+    }
+  }
+}

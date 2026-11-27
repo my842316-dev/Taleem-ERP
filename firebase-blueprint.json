@@ -1,0 +1,357 @@
+{
+  "entities": {
+    "Institute": {
+      "title": "Institute",
+      "description": "School or institute configuration, classes, academic defaults, sessions, and authorized cloud members.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "allowedEmails": { "type": "array", "description": "Verified emails allowed to sync this institute across devices (max 30)." },
+        "profile": { "type": "object", "description": "Institute name, tagline, contact details, principalName, and optional logoDataUrl." },
+        "principal": { "type": "object", "description": "Local principal portal username, password, email, and recoveryCode." },
+        "classes": { "type": "array", "description": "Configured grade levels (1 to 50 items)." },
+        "sections": { "type": "array", "description": "Configured class sections (1 to 30 items)." },
+        "subjects": { "type": "array", "description": "Configured subjects (1 to 50 items)." },
+        "terms": { "type": "array", "description": "Configured examination terms (1 to 30 items)." },
+        "defaultMonthlyFee": { "type": "number" },
+        "currency": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "instituteType": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "sessions": { "type": "array", "description": "Academic sessions (1 to 20 items)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "ownerEmail",
+        "allowedEmails",
+        "profile",
+        "principal",
+        "classes",
+        "sections",
+        "subjects",
+        "terms",
+        "defaultMonthlyFee",
+        "sessions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Student admission record scoped to an institute.",
+      "type": "object",
+      "properties": {
+        "roll": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fatherName": { "type": "string", "maxLength": 120 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "section": { "type": "string", "maxLength": 40 },
+        "gender": { "type": "string", "enum": ["Male", "Female", "Other"] },
+        "dob": { "type": "string", "maxLength": 20 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 300 },
+        "cnic": { "type": "string", "maxLength": 30 },
+        "monthlyFee": { "type": "number" },
+        "admissionDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["Active", "Graduated"] },
+        "portalPassword": { "type": "string", "maxLength": 120 },
+        "portalEmail": { "type": "string", "maxLength": 160 },
+        "bFormDataUrl": { "type": "string", "maxLength": 350000 },
+        "bFormFileName": { "type": "string", "maxLength": 160 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roll",
+        "name",
+        "fatherName",
+        "className",
+        "section",
+        "gender",
+        "dob",
+        "phone",
+        "address",
+        "cnic",
+        "monthlyFee",
+        "admissionDate",
+        "status",
+        "portalPassword",
+        "bFormDataUrl",
+        "bFormFileName",
+        "ownerUid",
+        "allowedEmails",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Teacher": {
+      "title": "Teacher",
+      "description": "Faculty member profile, assigned classes, base salary, and portal credentials.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "classes": { "type": "array" },
+        "salary": { "type": "number" },
+        "phone": { "type": "string", "maxLength": 40 },
+        "cnic": { "type": "string", "maxLength": 30 },
+        "joiningDate": { "type": "string", "maxLength": 20 },
+        "username": { "type": "string", "maxLength": 80 },
+        "password": { "type": "string", "maxLength": 120 },
+        "cvDataUrl": { "type": "string", "maxLength": 350000 },
+        "cvFileName": { "type": "string", "maxLength": 160 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "subject",
+        "classes",
+        "salary",
+        "phone",
+        "cnic",
+        "joiningDate",
+        "username",
+        "password",
+        "cvDataUrl",
+        "cvFileName",
+        "ownerUid",
+        "allowedEmails",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudentAttendance": {
+      "title": "StudentAttendance",
+      "description": "Daily attendance mark for a student.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "roll": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Present", "Absent", "Leave"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "className", "roll", "status", "ownerUid", "allowedEmails", "createdAt", "updatedAt"]
+    },
+    "TeacherAttendance": {
+      "title": "TeacherAttendance",
+      "description": "Daily attendance mark for a faculty member.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Present", "Absent", "Leave"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "teacherId", "status", "ownerUid", "allowedEmails", "createdAt", "updatedAt"]
+    },
+    "PeriodicMark": {
+      "title": "PeriodicMark",
+      "description": "Daily, weekly, or monthly class assessment record with per-student marks.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "type": { "type": "string", "enum": ["Daily", "Weekly", "Monthly"] },
+        "className": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "totalMarks": { "type": "number" },
+        "entries": { "type": "array" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "type", "className", "subject", "totalMarks", "entries", "ownerUid", "allowedEmails", "createdAt", "updatedAt"]
+    },
+    "Result": {
+      "title": "Result",
+      "description": "Term examination subject mark for a student.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roll": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "term": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "obtained": { "type": "number" },
+        "total": { "type": "number" },
+        "date": { "type": "string", "maxLength": 20 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roll", "term", "subject", "obtained", "total", "date", "ownerUid", "allowedEmails", "createdAt", "updatedAt"]
+    },
+    "Fee": {
+      "title": "Fee",
+      "description": "Monthly tuition fee receipt.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receiptNo": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "roll": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "month": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Paid", "Partial"] },
+        "date": { "type": "string", "maxLength": 20 },
+        "remarks": { "type": "string", "maxLength": 240 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "receiptNo", "roll", "month", "amount", "status", "date", "remarks", "ownerUid", "allowedEmails", "createdAt", "updatedAt"]
+    },
+    "Salary": {
+      "title": "Salary",
+      "description": "Monthly faculty payroll salary slip.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slipNo": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "month": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "baseSalary": { "type": "number" },
+        "deductions": { "type": "number" },
+        "bonus": { "type": "number" },
+        "netPaid": { "type": "number" },
+        "date": { "type": "string", "maxLength": 20 },
+        "remarks": { "type": "string", "maxLength": 240 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slipNo", "teacherId", "teacherName", "month", "baseSalary", "deductions", "bonus", "netPaid", "date", "remarks", "ownerUid", "allowedEmails", "createdAt", "updatedAt"]
+    },
+    "Certificate": {
+      "title": "Certificate",
+      "description": "Issued student certificate record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "certNo": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "roll": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fatherName": { "type": "string", "maxLength": 120 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "type": { "type": "string", "enum": ["Character Certificate", "School Leaving Certificate", "Bonafide Certificate", "Merit Certificate"] },
+        "issueDate": { "type": "string", "maxLength": 20 },
+        "remarks": { "type": "string", "maxLength": 240 },
+        "bodyText": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "certNo", "roll", "studentName", "fatherName", "className", "type", "issueDate", "remarks", "bodyText", "ownerUid", "allowedEmails", "createdAt", "updatedAt"]
+    },
+    "StudentPortal": {
+      "title": "StudentPortal",
+      "description": "Read-only cloud-synced student portal snapshot containing only one student's own academic and fee records.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "portalEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "instituteProfile": { "type": "object" },
+        "currency": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "sessions": { "type": "array" },
+        "student": { "type": "object" },
+        "studentAttendance": { "type": "array" },
+        "periodicMarks": { "type": "array" },
+        "results": { "type": "array" },
+        "fees": { "type": "array" },
+        "certificates": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "schoolId",
+        "ownerUid",
+        "allowedEmails",
+        "portalEmail",
+        "instituteProfile",
+        "currency",
+        "sessions",
+        "student",
+        "studentAttendance",
+        "periodicMarks",
+        "results",
+        "fees",
+        "certificates",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/institutes/{instituteId}": {
+      "schema": { "$ref": "#/entities/Institute" },
+      "description": "Top-level institute configuration and authorization record."
+    },
+    "/institutes/{instituteId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Students enrolled in the institute."
+    },
+    "/institutes/{instituteId}/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/Teacher" },
+      "description": "Faculty directory for the institute."
+    },
+    "/institutes/{instituteId}/studentAttendance/{recordId}": {
+      "schema": { "$ref": "#/entities/StudentAttendance" },
+      "description": "Daily student attendance entries."
+    },
+    "/institutes/{instituteId}/teacherAttendance/{recordId}": {
+      "schema": { "$ref": "#/entities/TeacherAttendance" },
+      "description": "Daily faculty attendance entries."
+    },
+    "/institutes/{instituteId}/periodicMarks/{recordId}": {
+      "schema": { "$ref": "#/entities/PeriodicMark" },
+      "description": "Periodic class assessment mark sheets."
+    },
+    "/institutes/{instituteId}/results/{recordId}": {
+      "schema": { "$ref": "#/entities/Result" },
+      "description": "Term examination subject scores."
+    },
+    "/institutes/{instituteId}/fees/{recordId}": {
+      "schema": { "$ref": "#/entities/Fee" },
+      "description": "Student tuition fee receipts."
+    },
+    "/institutes/{instituteId}/salaries/{recordId}": {
+      "schema": { "$ref": "#/entities/Salary" },
+      "description": "Faculty payroll disbursement slips."
+    },
+    "/institutes/{instituteId}/certificates/{recordId}": {
+      "schema": { "$ref": "#/entities/Certificate" },
+      "description": "Official issued student certificates."
+    },
+    "/studentPortals/{portalId}": {
+      "schema": { "$ref": "#/entities/StudentPortal" },
+      "description": "Scoped read-only student portal snapshots synced for verified student/parent Google emails."
+    }
+  }
+}
